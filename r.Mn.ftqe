@@ -21579,6 +21579,13 @@ end
 							return
 						end
 						tbl12.SetRuntimeConnection("Desync", nil, false)
+						if desync and tbl8.LockDesync then
+							tbl12.SetLockDesync(false)
+							local l = toggles.LockDesyncT
+							if l then
+								l:SetValue(false)
+							end
+						end
 						tbl8.Desync = desync
 
 						if desync then
@@ -21604,6 +21611,216 @@ end
 						end
 
 						tbl12.SetRuntimeConnection("Desync", RunService.Heartbeat, desync, tbl12.UpdateDesync)
+					end
+
+					-- ===== LOCK DESYNC =====
+					-- Others (server) see you frozen at the spot where you toggled it,
+					-- but you can walk around freely on your own screen.
+					local lockCF = nil
+					local lockPhase = 0
+					local lockNext = 0
+					local lockSwapped = false
+					local lockSavedCF = nil
+					local lockPCLD = nil
+					local lockPCLDFind = 0
+					local lockPCLDClaim = 0
+					local LOCK_PCLD_CLAIM_OWNERSHIP = true -- also grab network ownership of the PCLD so nobody else can move it
+
+					-- PCLD = the "PlayerCharacterLocationDetector" part that sits on you.
+					-- Keep it pinned at the lock spot so nobody can drag it (kick / void tricks).
+					local function lockPCLDHold(now3)
+						if not lockCF then
+							return
+						end
+
+						if not (lockPCLD and lockPCLD.Parent) then
+							lockPCLD = nil
+							if now3 < lockPCLDFind then
+								return
+							end
+							lockPCLDFind = now3 + 0.2
+
+							local assigned = tbl7.PCLD and tbl7.PCLD[localPlayer]
+							if assigned and assigned.Parent then
+								lockPCLD = assigned
+							else
+								local best, bestDist = nil, 8
+								for _, child in ipairs(workspace:GetChildren()) do
+									if child.Name == "PlayerCharacterLocationDetector" and child:IsA("BasePart") then
+										local d = (child.Position - lockCF.Position).Magnitude
+										if d < bestDist then
+											best, bestDist = child, d
+										end
+									end
+								end
+								lockPCLD = best
+							end
+
+							if not lockPCLD then
+								return
+							end
+						end
+
+						pcall(function()
+							lockPCLD.CFrame = CFrame.new(lockCF.Position)
+							lockPCLD.AssemblyLinearVelocity = Vector3.zero
+							lockPCLD.AssemblyAngularVelocity = Vector3.zero
+						end)
+
+						if LOCK_PCLD_CLAIM_OWNERSHIP and now3 >= lockPCLDClaim then
+							lockPCLDClaim = now3 + 0.3
+							pcall(function()
+								tbl11.SetNetworkOwner:FireServer(lockPCLD, CFrame.new(lockCF.Position))
+							end)
+						end
+					end
+
+					local function lockFail()
+						tbl12.SetLockDesync(false)
+						local t = toggles.LockDesyncT
+						if t then
+							t:SetValue(false)
+						end
+					end
+
+					local function lockRoot()
+						local c = localPlayer.Character
+						return c and c:FindFirstChild("HumanoidRootPart")
+					end
+
+					-- before physics step: while replication is open, the root sits at lockCF
+					local function lockPre()
+						if tbl8.LockDesync then
+							lockPCLDHold(os.clock())
+						end
+						if flag11 or not tbl8.LockDesync or lockPhase ~= 1 or not lockCF or lockSwapped then
+							return
+						end
+						local root = lockRoot()
+						if root and root == v24 then
+							lockSavedCF = root.CFrame
+							lockSwapped = true
+							root.CFrame = CFrame.new(lockCF.Position) * (lockSavedCF - lockSavedCF.Position)
+						end
+					end
+
+					-- after physics step: give you back your real position (+ the movement of that step)
+					local function lockPost()
+						if not lockSwapped then
+							return
+						end
+						lockSwapped = false
+						local root = lockRoot()
+						if root and lockSavedCF and lockCF then
+							local delta = root.Position - lockCF.Position
+							root.CFrame = CFrame.new(lockSavedCF.Position + delta) * (root.CFrame - root.CFrame.Position)
+						end
+						lockSavedCF = nil
+					end
+
+					tbl12.UpdateLockDesync = function()
+						lockPost()
+
+						if flag11 or not tbl8.LockDesync then
+							return
+						end
+						local now3 = os.clock()
+
+						if n37 <= now3 then
+							n37 = now3 + 1
+							local ok, result = pcall(getfflag, "S2PhysicsSenderRate")
+							if (not ok or tonumber(result) ~= 1000) and not fn21(1000) then
+								return lockFail()
+							end
+						end
+
+						local v25, v26, v27 = tbl12.Char()
+						if v25 ~= localPlayer.Character or not (v25 and v25.Parent and v26 and v27 and v27.Health > 0) then
+							-- dead / respawning: release, re-lock on the new character
+							if v24 then
+								fn22()
+							end
+							lockCF = nil
+							lockPhase = 0
+							return
+						end
+
+						if v26 ~= v24 then
+							fn22()
+							v24 = v26
+							lockCF = v26.CFrame
+							lockPCLD = nil
+							lockPhase = 1
+							lockNext = now3 + 0.06
+						end
+
+						lockPCLDHold(now3)
+
+						if lockPhase == 1 then
+							-- sync window: replication open, server receives lockCF
+							if not pcall(sethiddenproperty, v24, "PhysicsRepRootPart", v24) then
+								return lockFail()
+							end
+							if now3 >= lockNext then
+								if not pcall(sethiddenproperty, v24, "PhysicsRepRootPart", nil) then
+									return lockFail()
+								end
+								lockPhase = 0
+								lockNext = now3 + 0.1
+							end
+						elseif now3 >= lockNext then
+							-- cut phase over: open replication again for a short window to refresh lockCF
+							lockPhase = 1
+							lockNext = now3 + 0.06
+						end
+					end
+
+					tbl12.SetLockDesync = function(arg)
+						local on = arg == true and not flag11 and tbl12.DesyncSupported == true
+						if tbl8.LockDesync == on then
+							return
+						end
+						tbl12.SetRuntimeConnection("LockDesync", nil, false)
+						tbl12.SetRuntimeConnection("LockDesyncPre", nil, false)
+						lockPost()
+						lockPCLD = nil
+						tbl8.LockDesync = on
+
+						if on then
+							-- normal desync and lock desync can't run together
+							if tbl8.Desync then
+								tbl12.SetDesync(false)
+								local d = toggles.DesyncT
+								if d then
+									d:SetValue(false)
+								end
+							end
+
+							local ok, result = pcall(getfflag, "S2PhysicsSenderRate")
+							if ok and tonumber(result) and tonumber(result) ~= 1000 then
+								num = tonumber(result)
+							end
+							if num == nil then
+								return lockFail()
+							end
+							n37 = os.clock() + 1
+							if not fn21(1000) then
+								return lockFail()
+							end
+							lockCF = nil
+							lockPhase = 0
+							lockNext = 0
+						else
+							fn22()
+							lockCF = nil
+							lockPhase = 0
+							if num ~= nil then
+								fn21(num)
+							end
+						end
+
+						tbl12.SetRuntimeConnection("LockDesync", RunService.Heartbeat, on, tbl12.UpdateLockDesync)
+						tbl12.SetRuntimeConnection("LockDesyncPre", RunService.PreSimulation, on, lockPre)
 					end
 				end
 			end
@@ -36398,6 +36615,22 @@ Character:AddToggle("BangToggle", {
 				SyncToggleState = true,
 			})
 
+			Character:AddToggle("LockDesyncT", {
+				Text = "Lock Desync",
+				Default = false,
+				Tooltip = "Others see you frozen where you turned this on, your PCLD is locked there too (no kick), but you can walk around freely",
+				Disabled = not tbl12.DesyncSupported,
+				Risky = true,
+				DisabledTooltip = "Your exploit does not support this feature",
+				Callback = tbl12.SetLockDesync,
+			}):AddKeyPicker("LockDesyncKey", {
+				Text = "Lock Desync",
+				Default = nil,
+				Mode = "Toggle",
+				NoUI = false,
+				SyncToggleState = true,
+			})
+
 			Character:AddLabel("Only use this if you have >= 100FPS!", true)
 		end
 
@@ -37479,7 +37712,154 @@ Teleporting:AddToggle("MiniMap", {
 	
 
 	do
+        local PresetBox = DefMain:AddLeftGroupbox("Anti Presets", "shield-check")
 		local Antis = DefMain:AddLeftGroupbox("Antis", "brick-wall-shield")
+
+		
+		
+		local PresetSets = {
+			["Anti Kick"] = {
+				"AntiKick",
+				"AntiGrab",
+				"AntiBlobman",
+                "AntiSticky",
+                "AntiInvis",
+                "AntiStickyExploit",
+                "AntiPaint",
+                "AntiBanana",
+                "AntiSnowball",
+                "AntiLag",
+                "AntiInvis",
+                "AntiKick2",
+                "AntiExplosion",
+                "AntiBurn",
+                "AntiVoid",
+                "CAToggle",
+                "AntiKickItemFlag",
+                "AntiKickHL",
+
+			},
+			["Anti Kill"] = {
+				"AntiGrab", 
+				"AntiExplosion",
+				"AntiBurn",
+				"AntiVoid",
+				"AntiPoison",
+				"AntiInputLag",
+                 "AntiInvis",
+                 "AntiSticky",
+                 "AntiStickyExploit",
+                 "AntiPaint",
+                 "AntiLag",
+                 "AntiInvis",
+                 "AntiKick",
+                 "AntiBlobman",
+                 "LockPositionToggle",
+                 "AntiVoid2.0",
+                 "CAToggle",
+                 "AntiKickHL",
+
+
+
+			},
+		}
+		local PresetOrder = { "None", "Anti Kick", "Anti Kill" }
+
+		-- Dropdowns (by option name) that get set to a value while a preset is selected.
+		-- e.g. Anti Kill -> "Anti-Grab Type" dropdown is set to "Anti-Kill". Previous value is restored afterwards.
+		local PresetDropdownSets = {
+			["Anti Kill"] = { AGTDropdown = "Anti-Kill", CADropdown = "Grab" },
+            ["Anti Kick"] = { AGTDropdown = "Escapes Anything, but buggy", CADropdown = "Kill", AntiKickItemDropdown = "Clock"   },
+		}
+
+		local PresetOwned = {} -- toggles that the dropdown switched on
+		local PresetSavedDD = {} -- previous values of the dropdowns we changed
+
+		local function ApplyPreset(selected)
+			local wanted = {}
+			local wantedDD = {}
+			for label in pairs(selected or {}) do
+				local list = PresetSets[label] -- "None" has no list -> nothing gets enabled
+				if list then
+					for _, tn in ipairs(list) do
+						wanted[tn] = true
+					end
+				end
+				local dds = PresetDropdownSets[label]
+				if dds then
+					for name, val in pairs(dds) do
+						wantedDD[name] = val
+					end
+				end
+			end
+
+			local agToggle = toggles.AntiGrab
+			local agWasOn = agToggle and agToggle.Value
+			local ddChanged = false
+
+			-- dropdowns: restore the ones no longer wanted, then set the wanted ones (before toggles turn on)
+			for name, prev in pairs(PresetSavedDD) do
+				if wantedDD[name] == nil then
+					PresetSavedDD[name] = nil
+					local dd = options[name]
+					if dd and prev.Value ~= nil and dd.Value ~= prev.Value then
+						dd:SetValue(prev.Value)
+						ddChanged = true
+					end
+				end
+			end
+			for name, val in pairs(wantedDD) do
+				local dd = options[name]
+				if dd then
+					if PresetSavedDD[name] == nil then
+						PresetSavedDD[name] = { Value = dd.Value }
+					end
+					if dd.Value ~= val then
+						dd:SetValue(val)
+						ddChanged = true
+					end
+				end
+			end
+
+			-- no longer selected -> turn off
+			for tn in pairs(PresetOwned) do
+				if not wanted[tn] then
+					PresetOwned[tn] = nil
+					local t = toggles[tn]
+					if t and t.Value then
+						t:SetValue(false)
+					end
+				end
+			end
+
+			-- selected -> turn on
+			for tn in pairs(wanted) do
+				if not PresetOwned[tn] then
+					PresetOwned[tn] = true
+					local t = toggles[tn]
+					if t and not t.Value then
+						t:SetValue(true)
+					end
+				end
+			end
+
+			-- Anti Grab was already running and its type changed -> restart it so the new type applies
+			if ddChanged and agWasOn and agToggle and agToggle.Value then
+				agToggle:SetValue(false)
+				agToggle:SetValue(true)
+			end
+		end
+
+		PresetBox:AddDropdown("AntiPresetPick", {
+			Values = PresetOrder,
+			Default = "None",
+			Multi = false,
+			Text = "Anti Preset",
+			Tooltip = "Pick Anti Kick or Anti Kill to turn on their toggles automatically. None = nothing.",
+			Callback = function(value)
+				ApplyPreset({ [value or "None"] = true })
+			end,
+		})
 
 		Antis:AddToggle("AntiGrab", {
 			Text = "Anti Grab",
@@ -37650,6 +38030,25 @@ Teleporting:AddToggle("MiniMap", {
 			Default = false,
 			Tooltip = "Prevents you from getting snowballed",
 			Callback = function(arg)
+				local env = (getgenv and getgenv()) or _G
+				if arg and env.LockPositionActive then
+					if not env._LockPosBlockNotify then
+						env._LockPosBlockNotify = true
+						fn18("Turn off Lock Position and try again.", "Lock Position")
+						task.delay(0.35, function()
+							env._LockPosBlockNotify = false
+						end)
+					end
+					task.defer(function()
+						if toggles and toggles.AntiSnowball then
+							pcall(function()
+								toggles.AntiSnowball:SetValue(false)
+							end)
+						end
+					end)
+					return
+				end
+
 				tbl12.SetRuntimeToggle("AntiSnowball", arg)
 
 				if not arg then
@@ -37744,18 +38143,59 @@ Teleporting:AddToggle("MiniMap", {
 		})
 
 local LockPosConn
+local LockPosPostConn
 local LockedCFrame
+local LockPosSavedCFrame
+local LockPosSwapped = false
+
+-- Free-move Lock Position:
+-- every physics step the character is placed at the locked spot (so that is what the world/server sees),
+-- right after the step you get your real position back (+ the movement of that step),
+-- so on your own screen you can walk, jump and turn normally.
+local function LockPosRestore()
+if not LockPosSwapped then return end
+LockPosSwapped = false
+pcall(function()
+local c = game:GetService("Players").LocalPlayer.Character
+local root = c and c:FindFirstChild("HumanoidRootPart")
+if root and LockPosSavedCFrame and LockedCFrame then
+local delta = root.Position - LockedCFrame.Position
+root.CFrame = CFrame.new(LockPosSavedCFrame.Position + delta) * (root.CFrame - root.CFrame.Position)
+end
+end)
+LockPosSavedCFrame = nil
+end
 
 Antis:AddToggle("LockPositionToggle", {
 Text = "Lock Position",
 Default = false,
+Tooltip = "Locks your position where you turned it on (others see you there), but you can still move freely",
 Callback = function(Value)
+local env = (getgenv and getgenv()) or _G
+env.LockPositionActive = Value
 _G.LockPositionActive = Value
+
+-- Force Anti Snowball off when Lock Position turns on
+if Value then
+pcall(function()
+tbl12.SetRuntimeToggle("AntiSnowball", false)
+end)
+if toggles and toggles.AntiSnowball and toggles.AntiSnowball.Value then
+pcall(function()
+toggles.AntiSnowball:SetValue(false)
+end)
+end
+end
 
 if LockPosConn then
 LockPosConn:Disconnect()
 LockPosConn = nil
 end
+if LockPosPostConn then
+LockPosPostConn:Disconnect()
+LockPosPostConn = nil
+end
+LockPosRestore()
 
 if Value then
 local char = game:GetService("Players").LocalPlayer.Character
@@ -37765,17 +38205,21 @@ LockedCFrame = hrp.CFrame
 end
 
 LockPosConn = game:GetService("RunService").PreSimulation:Connect(function()
-if not _G.LockPositionActive then return end
+local env = (getgenv and getgenv()) or _G
+if not (env.LockPositionActive or _G.LockPositionActive) or LockPosSwapped then return end
 pcall(function()
 local c = game:GetService("Players").LocalPlayer.Character
 local root = c and c:FindFirstChild("HumanoidRootPart")
 if root and LockedCFrame then
-root.CFrame = LockedCFrame
-root.AssemblyLinearVelocity = Vector3.zero
-root.AssemblyAngularVelocity = Vector3.zero
+LockPosSavedCFrame = root.CFrame
+LockPosSwapped = true
+-- locked position, but keep your own facing so turning works
+root.CFrame = CFrame.new(LockedCFrame.Position) * (LockPosSavedCFrame - LockPosSavedCFrame.Position)
 end
 end)
 end)
+
+LockPosPostConn = game:GetService("RunService").Heartbeat:Connect(LockPosRestore)
 end
 end
 })
@@ -37856,9 +38300,10 @@ end
 				end)
 			end,
 		})
+        
+        local TpLh = DefMain:AddRightGroupbox("TP", "orbit")
 
-
-		Antis:AddToggle("LoopTP", {
+		TpLh:AddToggle("LoopTP", {
 			Text = "Loop TP",
 			Default = false,
 			Tooltip = "Teleports you infinitely so you're unable to be grabbed",
@@ -37957,7 +38402,7 @@ local function StopHouseTP()
     houseTpConn = nil
 end
 
-Antis:AddToggle("HouseTP", {
+TpLh:AddToggle("HouseTP", {
     Text = "House TP ",
     Default = false,
 
@@ -38307,7 +38752,7 @@ local VOID_THRESHOLD = -10
 local SAFE_HEIGHT = 10
 
 
-Miscellaneous:AddToggle("AntiVoid", {
+Miscellaneous:AddToggle("AntiVoid2.0", {
     Text = "Anti-Void 2.0",
     Default = false,
     Callback = function(on)
@@ -43956,6 +44401,17 @@ BuildGroup:AddToggle("AnimeImageToggle", {
 		local n36 = 0
 
 		tbl12.AddKeybind(LocalPlayer, "ClickTPKey", "Click TP", "Z", "Press", function()
+			local env = (getgenv and getgenv()) or _G
+			if env.LockPositionActive or _G.LockPositionActive then
+				if not env._LockPosBlockNotify then
+					env._LockPosBlockNotify = true
+					fn18("Turn off Lock Position and try again.", "Lock Position")
+					task.delay(0.35, function()
+						env._LockPosBlockNotify = false
+					end)
+				end
+				return
+			end
 			if not tbl12.GetTarget() then
 				return
 			end
