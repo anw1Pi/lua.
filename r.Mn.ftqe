@@ -30006,6 +30006,8 @@ end
 				end
 			end
 
+
+
 			tbl12.ResolveDesync = function(arg)
 				local value22, value23, value24 = tbl12.Char(arg)
 
@@ -36595,7 +36597,7 @@ Character:AddToggle("BangToggle", {
 			stopBang()
 		end
 	end
-})
+}):AddKeyPicker("BangKey", { Text = "Bang (Slow)", Mode = "Toggle", NoUI = true, SyncToggleState = true })
 
 			Character:AddDivider()
 
@@ -37712,154 +37714,9 @@ Teleporting:AddToggle("MiniMap", {
 	
 
 	do
-        local PresetBox = DefMain:AddLeftGroupbox("Anti Presets", "shield-check")
+    
 		local Antis = DefMain:AddLeftGroupbox("Antis", "brick-wall-shield")
 
-		
-		
-		local PresetSets = {
-			["Anti Kick"] = {
-				"AntiKick",
-				"AntiGrab",
-				"AntiBlobman",
-                "AntiSticky",
-                "AntiInvis",
-                "AntiStickyExploit",
-                "AntiPaint",
-                "AntiBanana",
-                "AntiSnowball",
-                "AntiLag",
-                "AntiInvis",
-                "AntiKick2",
-                "AntiExplosion",
-                "AntiBurn",
-                "AntiVoid",
-                "CAToggle",
-                "AntiKickItemFlag",
-                "AntiKickHL",
-
-			},
-			["Anti Kill"] = {
-				"AntiGrab", 
-				"AntiExplosion",
-				"AntiBurn",
-				"AntiVoid",
-				"AntiPoison",
-				"AntiInputLag",
-                 "AntiInvis",
-                 "AntiSticky",
-                 "AntiStickyExploit",
-                 "AntiPaint",
-                 "AntiLag",
-                 "AntiInvis",
-                 "AntiKick",
-                 "AntiBlobman",
-                 "LockPositionToggle",
-                 "AntiVoid2.0",
-                 "CAToggle",
-                 "AntiKickHL",
-
-
-
-			},
-		}
-		local PresetOrder = { "None", "Anti Kick", "Anti Kill" }
-
-		-- Dropdowns (by option name) that get set to a value while a preset is selected.
-		-- e.g. Anti Kill -> "Anti-Grab Type" dropdown is set to "Anti-Kill". Previous value is restored afterwards.
-		local PresetDropdownSets = {
-			["Anti Kill"] = { AGTDropdown = "Anti-Kill", CADropdown = "Grab" },
-            ["Anti Kick"] = { AGTDropdown = "Escapes Anything, but buggy", CADropdown = "Kill", AntiKickItemDropdown = "Clock"   },
-		}
-
-		local PresetOwned = {} -- toggles that the dropdown switched on
-		local PresetSavedDD = {} -- previous values of the dropdowns we changed
-
-		local function ApplyPreset(selected)
-			local wanted = {}
-			local wantedDD = {}
-			for label in pairs(selected or {}) do
-				local list = PresetSets[label] -- "None" has no list -> nothing gets enabled
-				if list then
-					for _, tn in ipairs(list) do
-						wanted[tn] = true
-					end
-				end
-				local dds = PresetDropdownSets[label]
-				if dds then
-					for name, val in pairs(dds) do
-						wantedDD[name] = val
-					end
-				end
-			end
-
-			local agToggle = toggles.AntiGrab
-			local agWasOn = agToggle and agToggle.Value
-			local ddChanged = false
-
-			-- dropdowns: restore the ones no longer wanted, then set the wanted ones (before toggles turn on)
-			for name, prev in pairs(PresetSavedDD) do
-				if wantedDD[name] == nil then
-					PresetSavedDD[name] = nil
-					local dd = options[name]
-					if dd and prev.Value ~= nil and dd.Value ~= prev.Value then
-						dd:SetValue(prev.Value)
-						ddChanged = true
-					end
-				end
-			end
-			for name, val in pairs(wantedDD) do
-				local dd = options[name]
-				if dd then
-					if PresetSavedDD[name] == nil then
-						PresetSavedDD[name] = { Value = dd.Value }
-					end
-					if dd.Value ~= val then
-						dd:SetValue(val)
-						ddChanged = true
-					end
-				end
-			end
-
-			-- no longer selected -> turn off
-			for tn in pairs(PresetOwned) do
-				if not wanted[tn] then
-					PresetOwned[tn] = nil
-					local t = toggles[tn]
-					if t and t.Value then
-						t:SetValue(false)
-					end
-				end
-			end
-
-			-- selected -> turn on
-			for tn in pairs(wanted) do
-				if not PresetOwned[tn] then
-					PresetOwned[tn] = true
-					local t = toggles[tn]
-					if t and not t.Value then
-						t:SetValue(true)
-					end
-				end
-			end
-
-			-- Anti Grab was already running and its type changed -> restart it so the new type applies
-			if ddChanged and agWasOn and agToggle and agToggle.Value then
-				agToggle:SetValue(false)
-				agToggle:SetValue(true)
-			end
-		end
-
-		PresetBox:AddDropdown("AntiPresetPick", {
-			Values = PresetOrder,
-			Default = "None",
-			Multi = false,
-			Text = "Anti Preset",
-			Tooltip = "Pick Anti Kick or Anti Kill to turn on their toggles automatically. None = nothing.",
-			Callback = function(value)
-				ApplyPreset({ [value or "None"] = true })
-			end,
-		})
 
 		Antis:AddToggle("AntiGrab", {
 			Text = "Anti Grab",
@@ -38025,30 +37882,12 @@ Teleporting:AddToggle("MiniMap", {
 			end,
 		})
 
-		Antis:AddToggle("AntiSnowball", {
+		
+        Antis:AddToggle("AntiSnowball", {
 			Text = "Anti Snowball",
 			Default = false,
 			Tooltip = "Prevents you from getting snowballed",
 			Callback = function(arg)
-				local env = (getgenv and getgenv()) or _G
-				if arg and env.LockPositionActive then
-					if not env._LockPosBlockNotify then
-						env._LockPosBlockNotify = true
-						fn18("Turn off Lock Position and try again.", "Lock Position")
-						task.delay(0.35, function()
-							env._LockPosBlockNotify = false
-						end)
-					end
-					task.defer(function()
-						if toggles and toggles.AntiSnowball then
-							pcall(function()
-								toggles.AntiSnowball:SetValue(false)
-							end)
-						end
-					end)
-					return
-				end
-
 				tbl12.SetRuntimeToggle("AntiSnowball", arg)
 
 				if not arg then
@@ -38060,6 +37899,7 @@ Teleporting:AddToggle("MiniMap", {
 				end
 			end,
 		})
+
 
 		Antis:AddToggle("AntiBanana", {
 			Text = "Anti Banana",
@@ -38143,59 +37983,18 @@ Teleporting:AddToggle("MiniMap", {
 		})
 
 local LockPosConn
-local LockPosPostConn
 local LockedCFrame
-local LockPosSavedCFrame
-local LockPosSwapped = false
-
--- Free-move Lock Position:
--- every physics step the character is placed at the locked spot (so that is what the world/server sees),
--- right after the step you get your real position back (+ the movement of that step),
--- so on your own screen you can walk, jump and turn normally.
-local function LockPosRestore()
-if not LockPosSwapped then return end
-LockPosSwapped = false
-pcall(function()
-local c = game:GetService("Players").LocalPlayer.Character
-local root = c and c:FindFirstChild("HumanoidRootPart")
-if root and LockPosSavedCFrame and LockedCFrame then
-local delta = root.Position - LockedCFrame.Position
-root.CFrame = CFrame.new(LockPosSavedCFrame.Position + delta) * (root.CFrame - root.CFrame.Position)
-end
-end)
-LockPosSavedCFrame = nil
-end
 
 Antis:AddToggle("LockPositionToggle", {
 Text = "Lock Position",
 Default = false,
-Tooltip = "Locks your position where you turned it on (others see you there), but you can still move freely",
 Callback = function(Value)
-local env = (getgenv and getgenv()) or _G
-env.LockPositionActive = Value
 _G.LockPositionActive = Value
-
--- Force Anti Snowball off when Lock Position turns on
-if Value then
-pcall(function()
-tbl12.SetRuntimeToggle("AntiSnowball", false)
-end)
-if toggles and toggles.AntiSnowball and toggles.AntiSnowball.Value then
-pcall(function()
-toggles.AntiSnowball:SetValue(false)
-end)
-end
-end
 
 if LockPosConn then
 LockPosConn:Disconnect()
 LockPosConn = nil
 end
-if LockPosPostConn then
-LockPosPostConn:Disconnect()
-LockPosPostConn = nil
-end
-LockPosRestore()
 
 if Value then
 local char = game:GetService("Players").LocalPlayer.Character
@@ -38205,21 +38004,17 @@ LockedCFrame = hrp.CFrame
 end
 
 LockPosConn = game:GetService("RunService").PreSimulation:Connect(function()
-local env = (getgenv and getgenv()) or _G
-if not (env.LockPositionActive or _G.LockPositionActive) or LockPosSwapped then return end
+if not _G.LockPositionActive then return end
 pcall(function()
 local c = game:GetService("Players").LocalPlayer.Character
 local root = c and c:FindFirstChild("HumanoidRootPart")
 if root and LockedCFrame then
-LockPosSavedCFrame = root.CFrame
-LockPosSwapped = true
--- locked position, but keep your own facing so turning works
-root.CFrame = CFrame.new(LockedCFrame.Position) * (LockPosSavedCFrame - LockPosSavedCFrame.Position)
+root.CFrame = LockedCFrame
+root.AssemblyLinearVelocity = Vector3.zero
+root.AssemblyAngularVelocity = Vector3.zero
 end
 end)
 end)
-
-LockPosPostConn = game:GetService("RunService").Heartbeat:Connect(LockPosRestore)
 end
 end
 })
@@ -38416,6 +38211,7 @@ TpLh:AddToggle("HouseTP", {
 })
 	end
 
+	tbl12.AKItemHook = tbl12.AKItemHook or {}
 	do
 		local Miscellaneous = DefMain:AddRightGroupbox("Miscellaneous", "bolt")
 
@@ -38707,6 +38503,17 @@ local function highAndGrabCheck()
         end
     end
 end
+
+-- Anti Kick [ITEM] (logic is assigned to tbl12.AKItemHook.Set further down)
+tbl12.AKItemHook.Toggle = Miscellaneous:AddToggle("AntiKickItemFlag", {
+    Text = "Anti Kick [ITEM]",
+    Default = false,
+    Callback = function(Val)
+        if tbl12.AKItemHook.Set then
+            tbl12.AKItemHook.Set(Val)
+        end
+    end
+})
 
 -- Anti-Ground Toggle
 Miscellaneous:AddToggle("AntiGround", {
@@ -39144,7 +38951,7 @@ local RunService = game:GetService('RunService')
 local Stats = game:GetService('Stats')
 local LocalPlayer = Players.LocalPlayer
 
-local AutoLeav = AutoRes:AddToggle('AutoLeave', {
+local AutoLeav = AutoRes:AddToggle('AutoLeavePF', {
     Text = 'Auto Leave Ping-Fps',
     Default = false,
 })
@@ -39421,7 +39228,7 @@ local SelectedToy1 = ToyList["Spooky Candle"] or ToyList[DropdownValues[1]]
 AntiK:AddDropdown("AntiKickItemDropdown", {
     Text = "Item",
     Values = DropdownValues,
-    Default = "Spray Can",
+    Default = "Clock",
     Callback = function(Value)
         SelectedToy1 = ToyList[Value]
     end
@@ -39582,10 +39389,7 @@ end
 -- =========================================================================
 -- MAIN TOGGLE
 -- =========================================================================
-AntiK:AddToggle("AntiKickItemFlag", {
-    Text = "Anti Kick [ITEM]",
-    Default = false,
-    Callback = function(Val)
+tbl12.AKItemHook.Set = (function(Val)
         AntiKickItemActive = Val
 
         if Val then
@@ -39665,8 +39469,7 @@ AntiK:AddToggle("AntiKickItemFlag", {
                 end
             end)
         end
-    end
-})
+end)
 
 LocalPlayer.CharacterAdded:Connect(function(char)
     if AntiKickItemActive then
@@ -39768,6 +39571,7 @@ end)
 				antiKickSettings.Highlight = highlight
 			end,
 		})
+        toggles.AntiKickHL:SetValue(true)
 
 		AntiKickHL:AddColorPicker("AKFill", {
 			Default = antiKickSettings.HighlightFill,
@@ -39871,6 +39675,8 @@ end)
 		v21:SetupDependencies({ { options.MethodSettingsTargets, "Kick" } })
 		v21:AddDivider("Kick Settings")
 
+		local nkLinks = {}
+
 		v21:AddDropdown("NKDelayConf", {
 			Values = { "Normal", "Faster but worse" },
 			Multi = false,
@@ -39878,6 +39684,29 @@ end)
 			Text = "Delay Mode",
 			Callback = function(nkDelayMode)
 				tbl9.NKDelayMode = nkDelayMode
+				if nkDelayMode == "Faster but worse" then
+					if not nkLinks.Saved then
+						nkLinks.Saved = {
+							Damping = nkLinks.Damping and nkLinks.Damping.Value,
+							EKI = nkLinks.EKI and nkLinks.EKI.Value,
+						}
+					end
+					if nkLinks.Damping then
+						nkLinks.Damping:SetValue("High")
+					end
+					if nkLinks.EKI and typeof(sethiddenproperty) == "function" then
+						nkLinks.EKI:SetValue(true)
+					end
+				elseif nkLinks.Saved then
+					local saved = nkLinks.Saved
+					nkLinks.Saved = nil
+					if nkLinks.Damping and saved.Damping ~= nil then
+						nkLinks.Damping:SetValue(saved.Damping)
+					end
+					if nkLinks.EKI and saved.EKI ~= nil and typeof(sethiddenproperty) == "function" then
+						nkLinks.EKI:SetValue(saved.EKI)
+					end
+				end
 			end,
 		})
         
@@ -39887,16 +39716,15 @@ local function SetDelayMode(Value)
     local Values = {
         ["Low"] = 100,
         ["Medium"] = 200,
-        ["High"] = 300,
-        ["Fast"] = 400
+        ["High"] = 300
     }
 
     DelayValue = Values[Value] or 200
 end
 
-v21:AddDropdown("PhysicsDamping", {
+nkLinks.Damping = v21:AddDropdown("PhysicsDamping", {
     Text = "Physics Damping",
-    Values = {"Low", "Medium", "High", "Fast"},
+    Values = {"Low", "Medium", "High"},
     Default = "Medium",
     Callback = SetDelayMode
 })
@@ -39918,7 +39746,7 @@ v21:AddDropdown("PhysicsDamping", {
 			end,
 		})
 
-		v21:AddToggle("EKIToggle", {
+		nkLinks.EKI = v21:AddToggle("EKIToggle", {
 			Text = "Experimental Kick Improvements [BETA]",
 			Risky = true,
 			Default = tbl8.EKI,
@@ -40155,8 +39983,7 @@ local function SetDampingMode(Value)
     local Values = {
         ["Low"] = 400,
         ["Medium"] = 500,
-        ["High"] = 600,
-        ["Fast"] = 700
+        ["High"] = 600
     }
 
    BlobDamping = Values[Value] or 500
@@ -40164,7 +39991,7 @@ end
 
 v21:AddDropdown("PhysicsDamping", {
     Text = "Physics Damping",
-    Values = {"Low", "Medium", "High", "Fast"},
+    Values = {"Low", "Medium", "High"},
     Default = "Medium",
     Callback = SetDampingMode
 })
