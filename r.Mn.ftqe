@@ -18108,6 +18108,7 @@ do
 							TargetMethods = {},
 							PCLD = {},
 							PCLDParts = {},
+							PCLDBroken = {},
 							PCLDTracker = {
 								PartStates = {},
 								Players = {},
@@ -18397,12 +18398,14 @@ do
 								Enabled = true,
 								Events = {
 									["Kicked Player"] = true,
+									["PCLD Broken"] = true,
 									["Player Left"] = true,
 									["Player Rejoined"] = true,
                                     ["Player Joined"] = true,
 								},
 								Templates = {
 									["Kicked Player"] = "%kickedPlayer% has been kicked.",
+									["PCLD Broken"] = "%brokenPlayer% broke their PCLD!",
 									["Player Left"] = "%leftPlayer% left and was removed from %listCount% list(s).",
 									["Player Rejoined"] = "%rejoinedPlayer% rejoined and was restored to %listCount% list(s).",
                                     ["Player Joined"] = "%joinedPlayer% joined the server.",
@@ -30028,6 +30031,111 @@ end
 				return value23.Parent ~= nil
 			end
 
+			do
+				local pcldChecking = setmetatable({}, { __mode = "k" })
+				local methodSwapCount = 0
+				local savedMethods = nil
+
+				-- Methods dropdown + TargetMethods tablosunu birlikte gunceller
+				local function setMethodsDropdown(value)
+					tbl7.TargetMethods = value or {}
+					local dropdown = options.MethodSettingsTargets
+
+					if dropdown then
+						pcall(dropdown.SetValue, dropdown, value)
+					end
+				end
+
+				
+				tbl12.CheckPCLD = function(arg)
+					if arg == localPlayer or not arg or arg.Parent ~= Players then
+						return
+					end
+
+					local _, root, humanoid = tbl12.Char(arg)
+
+					if not (root and humanoid and humanoid.Health > 0) or tbl7.PCLD[arg] then
+						tbl7.PCLDBroken[arg] = nil
+						return
+					end
+
+					if tbl7.PCLDBroken[arg] or pcldChecking[arg] then
+						return
+					end
+					pcldChecking[arg] = true
+
+					task.spawn(function()
+						
+						local CHECKS = 3
+						local INTERVAL = 3
+						local confirmed = 1 -- ilk kontrol yukarida yapildi (PCLD yok)
+
+						while confirmed < CHECKS do
+							task.wait(INTERVAL)
+
+							if flag11 or arg.Parent ~= Players then
+								confirmed = 0
+								break
+							end
+
+							local _, root2, humanoid2 = tbl12.Char(arg)
+
+							if not (root2 and humanoid2 and humanoid2.Health > 0) or tbl7.PCLD[arg] then
+								confirmed = 0
+								break
+							end
+
+							confirmed = confirmed + 1
+						end
+
+						if confirmed >= CHECKS then
+							tbl7.PCLDBroken[arg] = true
+							tbl12.NotifyEvent("PCLD Broken", { brokenPlayer = tbl12.FormatPlayer(arg) }, "PCLD Broken")
+
+							
+							if methodSwapCount == 0 then
+								savedMethods = {}
+
+								for k, v in pairs(tbl7.TargetMethods or {}) do
+									savedMethods[k] = v
+								end
+
+								
+								local tempMethods = { Kill = true }
+								for k, v in pairs(savedMethods) do
+									if k ~= "Resolve Desync" and k ~= "Kill" and v then
+										tempMethods[k] = v
+									end
+								end
+								tempMethods["Resolve Desync"] = nil
+								setMethodsDropdown(tempMethods)
+							end
+							methodSwapCount = methodSwapCount + 1
+
+							-- Notify'dan sonra Kill method'unu calistir
+							tbl12.RunPlayerMethod("PCLD Break: Kill", tbl12.Kill, arg)
+
+							-- Kill bitene kadar Resolve Desync kapali kalsin
+							task.wait(1)
+
+							-- Sonra Methods secimi eski haline donsun (Resolve Desync dahil)
+							methodSwapCount = methodSwapCount - 1
+
+							if methodSwapCount <= 0 then
+								methodSwapCount = 0
+								setMethodsDropdown(savedMethods or {})
+								savedMethods = nil
+							end
+
+							-- Oyuncu tekrar normal sekilde kontrol edilir
+							tbl7.PCLDBroken[arg] = nil
+						end
+
+						pcldChecking[arg] = nil
+					end)
+				end
+			end
+
 			tbl12.EatAntiInput = function(arg)
 				local v22 = tbl12.Char(arg)
 
@@ -32296,6 +32404,10 @@ end
 				fn21("Resolve Desync", tbl12.ResolveDesync)
 			end
 
+			if targetMethods["Check PCLD"] then
+				fn21("Check PCLD", tbl12.CheckPCLD)
+			end
+
 			if targetMethods.Bring then
 				fn21("Bring", tbl12.BringPlayer)
 			end
@@ -32735,7 +32847,7 @@ end
 
 		do
 			local function fn21()
-				return tbl8.PCLDESP or tbl8.AntiKick
+				return tbl8.PCLDESP or tbl8.AntiKick or (tbl7.TargetMethods ~= nil and tbl7.TargetMethods["Check PCLD"] == true)
 			end
 
 			task.spawn(function()
@@ -39662,12 +39774,14 @@ end)
 				"Remove Invisibility",
 				"Delete Seatables",
 				"Resolve Desync",
+				"Check PCLD",
 			},
 			Multi = true,
 			AllowNull = true,
 			Text = "Methods",
 			Callback = function(targetMethods)
 				tbl7.TargetMethods = targetMethods
+				tbl12.WakeRuntimeGate("PCLDTracking")
 			end,
 		})
 
@@ -46572,8 +46686,8 @@ bckgrnd:AddToggle("AnimeCoinEffect", {
 
 		NtfySet:AddDropdown("NotificationReceivers", {
 			Text = "Event Notifications",
-			Values = { "Kicked Player", "Player Left", "Player Rejoined", "Player Joined" },
-			Default = { "Kicked Player", "Player Left", "Player Rejoined", "Player Joined" },
+			Values = { "Kicked Player", "Player Left", "Player Rejoined", "Player Joined", "PCLD Broken" },
+			Default = { "Kicked Player", "Player Left", "Player Rejoined", "Player Joined", "PCLD Broken" },
 			Multi = true,
 			AllowNull = true,
 			Callback = function(arg)
@@ -46649,8 +46763,20 @@ bckgrnd:AddToggle("AnimeCoinEffect", {
 			Text = [[Variables are replaced automatically:
 Kicked: %kickedPlayer%
 Left: %leftPlayer%, %listCount%
-Rejoined: %rejoinedPlayer%, %listCount%]],
+Rejoined: %rejoinedPlayer%, %listCount%
+PCLD Broken: %brokenPlayer%]],
 			DoesWrap = true,
+		})
+
+		NtfySet:AddInput("PCLDBrokenNotification", {
+			Text = "PCLD Broken Message",
+			Default = tbl7.NotificationSettings.Templates["PCLD Broken"],
+			ClearTextOnFocus = false,
+			AllowEmpty = false,
+			EmptyReset = "%brokenPlayer% broke their PCLD!",
+			Callback = function(arg)
+				tbl7.NotificationSettings.Templates["PCLD Broken"] = tostring(arg)
+			end,
 		})
 
 		NtfySet:AddInput("KickedPlayerNotification", {
