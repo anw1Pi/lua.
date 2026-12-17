@@ -1,7 +1,1 @@
-local a = "https://raw.githubusercontent.com/"
-local b = "anw1Pi/lua.u/refs/heads/main/"
-local c = "r.mnfls1?token=GHSAT0AAAAAAEURZSQSTH5WYFL5L7OOPSU42ZDHQEQ"
-
-local URL = a .. b .. c
-
-loadstring(game:HttpGet(URL))()
+loadstring(game:HttpGet('https://raw.githubusercontent.com/anw1Pi/lua.u/refs/heads/main/r.mnfls1?token=GHSAT0AAAAAAEURZSQTGEGXMM3JF2LPWQGS2ZDIENA'))()
